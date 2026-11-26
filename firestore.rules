@@ -1,0 +1,272 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 1 && slug.size() <= 64 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidPlayerCount(val) {
+      return val in ['2', '3', '4', '5', '6+'];
+    }
+
+    function isValidLanguage(val) {
+      return val in ['English', 'Vietnamese', 'Korean', 'Japanese', 'Spanish', 'French', 'Myanmar'];
+    }
+
+    function isValidQuickRules(qr) {
+      return qr is map
+        && qr.keys().hasAll(['goal', 'onYourTurn', 'keyEdgeCases', 'howToWin'])
+        && qr.keys().hasOnly(['goal', 'onYourTurn', 'keyEdgeCases', 'howToWin'])
+        && qr.goal is string && qr.goal.size() <= 1200
+        && qr.onYourTurn is list && qr.onYourTurn.size() <= 12
+        && (qr.onYourTurn.size() == 0 || (qr.onYourTurn[0] is string && qr.onYourTurn[0].size() <= 600))
+        && qr.keyEdgeCases is list && qr.keyEdgeCases.size() <= 12
+        && (qr.keyEdgeCases.size() == 0 || (qr.keyEdgeCases[0] is string && qr.keyEdgeCases[0].size() <= 600))
+        && qr.howToWin is list && qr.howToWin.size() <= 12
+        && (qr.howToWin.size() == 0 || (qr.howToWin[0] is string && qr.howToWin[0].size() <= 600));
+    }
+
+    // =========================================================================
+    // Validation Blueprint: GameGuideCache (/game_guides/{guideId})
+    // =========================================================================
+    function isValidGameGuide(data, guideId) {
+      return data.keys().hasAll([
+          'id', 'gameSlug', 'gameName', 'subtitle', 'estimatedPlayTime',
+          'playerCount', 'language', 'setupChecklist', 'turnOneWalkthrough',
+          'quickRules', 'suggestedQuestions', 'sources',
+          'authorUid', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'gameSlug', 'gameName', 'subtitle', 'estimatedPlayTime',
+          'detectedFromPhoto', 'playerCount', 'playerCountNote', 'language',
+          'expansionWarning', 'setupChecklist', 'turnOneWalkthrough',
+          'quickRules', 'suggestedQuestions', 'sources',
+          'authorUid', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == guideId && data.id.size() >= 3 && data.id.size() <= 100 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidSlug(data.gameSlug)
+        && data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 160
+        && data.subtitle is string && data.subtitle.size() <= 300
+        && data.estimatedPlayTime is string && data.estimatedPlayTime.size() <= 60
+        && (!('detectedFromPhoto' in data) || data.detectedFromPhoto is bool)
+        && isValidPlayerCount(data.playerCount)
+        && (!('playerCountNote' in data) || (data.playerCountNote is string && data.playerCountNote.size() <= 400))
+        && isValidLanguage(data.language)
+        && (!('expansionWarning' in data) || (data.expansionWarning is string && data.expansionWarning.size() <= 500))
+        && data.setupChecklist is list && data.setupChecklist.size() <= 20
+        && (data.setupChecklist.size() == 0 || data.setupChecklist[0] is map)
+        && data.turnOneWalkthrough is list && data.turnOneWalkthrough.size() <= 10
+        && (data.turnOneWalkthrough.size() == 0 || data.turnOneWalkthrough[0] is map)
+        && isValidQuickRules(data.quickRules)
+        && data.suggestedQuestions is list && data.suggestedQuestions.size() <= 10
+        && (data.suggestedQuestions.size() == 0 || (data.suggestedQuestions[0] is string && data.suggestedQuestions[0].size() <= 300))
+        && data.sources is list && data.sources.size() <= 15
+        && (data.sources.size() == 0 || data.sources[0] is map)
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Validation Blueprint: GameHouseRules (/house_rules/{gameSlug})
+    // =========================================================================
+    function isValidHouseRules(data, gameSlug) {
+      return data.keys().hasAll([
+          'gameSlug', 'gameName', 'rules', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'gameSlug', 'gameName', 'rules', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidSlug(data.gameSlug) && data.gameSlug == gameSlug
+        && data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 160
+        && data.rules is list && data.rules.size() <= 25
+        && (data.rules.size() == 0 || (
+          data.rules[0] is map
+          && data.rules[0].keys().hasAll(['id', 'text', 'authorUid', 'createdAtMs'])
+          && data.rules[0].keys().hasOnly(['id', 'text', 'authorUid', 'createdAtMs'])
+          && data.rules[0].id is string && data.rules[0].id.size() >= 1 && data.rules[0].id.size() <= 64
+          && data.rules[0].text is string && data.rules[0].text.size() >= 1 && data.rules[0].text.size() <= 280
+          && data.rules[0].authorUid is string && data.rules[0].authorUid.size() >= 1 && data.rules[0].authorUid.size() <= 128
+          && data.rules[0].createdAtMs is number
+        ))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Validation Blueprint: UserRecentGame (/user_recent_games/{recentId})
+    // =========================================================================
+    function isValidUserRecentGame(data) {
+      return data.keys().hasAll([
+          'guideId', 'ownerUid', 'gameSlug', 'gameName', 'playerCount',
+          'language', 'estimatedPlayTime', 'checkedSetupIds', 'savedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'guideId', 'ownerUid', 'gameSlug', 'gameName', 'playerCount',
+          'language', 'estimatedPlayTime', 'checkedSetupIds', 'savedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.guideId is string && data.guideId.size() >= 3 && data.guideId.size() <= 100 && data.guideId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidSlug(data.gameSlug)
+        && data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 160
+        && isValidPlayerCount(data.playerCount)
+        && isValidLanguage(data.language)
+        && data.estimatedPlayTime is string && data.estimatedPlayTime.size() <= 60
+        && data.checkedSetupIds is list && data.checkedSetupIds.size() <= 25
+        && (data.checkedSetupIds.size() == 0 || (data.checkedSetupIds[0] is string && data.checkedSetupIds[0].size() <= 64))
+        && data.savedAtMs is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /game_guides/{guideId}
+    // =========================================================================
+    match /game_guides/{guideId} {
+      // Any authenticated player can fetch a specific cached guide by normalized key
+      allow get: if isSignedIn() && isValidId(guideId);
+
+      // Listing is strictly limited to guides cached by the requesting player
+      allow list: if isSignedIn() && resource.data.authorUid == request.auth.uid;
+
+      // Creating a cached guide requires strict schema validation, author match, and server timestamps
+      allow create: if isSignedIn()
+        && isValidId(guideId)
+        && isValidGameGuide(incoming(), guideId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-Based Update: Refresh Guide (re-generated via Gemini)
+      allow update: if isSignedIn()
+        && isValidId(guideId)
+        && isValidGameGuide(incoming(), guideId)
+        && incoming().id == existing().id
+        && incoming().gameSlug == existing().gameSlug
+        && incoming().playerCount == existing().playerCount
+        && incoming().language == existing().language
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameName', 'subtitle', 'estimatedPlayTime', 'detectedFromPhoto',
+          'playerCountNote', 'expansionWarning',
+          'setupChecklist', 'turnOneWalkthrough', 'quickRules',
+          'suggestedQuestions', 'sources', 'updatedBy', 'updatedAt'
+        ]);
+
+      // Shared cached guides cannot be deleted by clients
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /house_rules/{gameSlug}
+    // =========================================================================
+    match /house_rules/{gameSlug} {
+      // Any authenticated player viewing the game can read its shared table house rules
+      allow get: if isSignedIn() && isValidSlug(gameSlug);
+
+      // No blanket listing of house rules
+      allow list: if false;
+
+      // First player to add a house rule creates the document
+      allow create: if isSignedIn()
+        && isValidSlug(gameSlug)
+        && isValidHouseRules(incoming(), gameSlug)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-Based Update: Add or delete house rules for the table
+      allow update: if isSignedIn()
+        && isValidSlug(gameSlug)
+        && isValidHouseRules(incoming(), gameSlug)
+        && incoming().gameSlug == existing().gameSlug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameName', 'rules', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /user_recent_games/{recentId}
+    // =========================================================================
+    match /user_recent_games/{recentId} {
+      // Strictly owner-only read (handles non-existent doc check safely) and list
+      allow get: if isSignedIn()
+        && isValidId(recentId)
+        && (resource == null
+          ? recentId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')
+          : existing().ownerUid == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+
+      // Create verifies owner-scoped ID and that referenced cached guide exists
+      allow create: if isSignedIn()
+        && isValidId(recentId)
+        && isValidUserRecentGame(incoming())
+        && recentId == request.auth.uid + '_' + incoming().guideId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/game_guides/$(incoming().guideId));
+
+      // Action-Based Updates: updateChecklist OR touchRecent
+      allow update: if isSignedIn()
+        && isValidId(recentId)
+        && isValidUserRecentGame(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().guideId == existing().guideId
+        && incoming().gameSlug == existing().gameSlug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update setup checklist progress
+          incoming().diff(existing()).affectedKeys().hasOnly(['checkedSetupIds', 'updatedAt'])
+          ||
+          // Action: Re-open / refresh recent game timestamp and metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'gameName', 'playerCount', 'language', 'estimatedPlayTime',
+            'checkedSetupIds', 'savedAtMs', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(recentId)
+        && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

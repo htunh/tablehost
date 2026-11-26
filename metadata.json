@@ -1,0 +1,6 @@
+{
+  "name": "TableHost",
+  "description": "Fast, zero-typing board game companion for cafes. Scan any game box, get a 2-minute setup tailored to your player count, walk through Turn 1, translate foreign cards, and settle rules fast.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

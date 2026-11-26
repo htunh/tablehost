@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "GameGuideCache": {
+      "title": "GameGuideCache",
+      "description": "Shared cached board game guide keyed by normalized slug, player count, and language code.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Normalized cache key in the format {slug}_{players}_{langCode}."
+        },
+        "gameSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Normalized lowercase slug of the board game."
+        },
+        "gameName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display title of the board game."
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Short hook describing the game."
+        },
+        "estimatedPlayTime": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Typical play time range."
+        },
+        "detectedFromPhoto": {
+          "type": "boolean",
+          "description": "Whether the guide originated from a box photo scan."
+        },
+        "playerCount": {
+          "type": "string",
+          "enum": ["2", "3", "4", "5", "6+"],
+          "description": "Target player count for the guide."
+        },
+        "playerCountNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional note if player count uses a special variant."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["English", "Vietnamese", "Korean", "Japanese", "Spanish", "French", "Myanmar"],
+          "description": "Output language of the guide."
+        },
+        "expansionWarning": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional warning about expansion components."
+        },
+        "setupChecklist": {
+          "type": "array",
+          "description": "Bounded list of up to 20 setup steps."
+        },
+        "turnOneWalkthrough": {
+          "type": "array",
+          "description": "Bounded list of up to 10 Turn 1 walkthrough cards."
+        },
+        "quickRules": {
+          "type": "object",
+          "description": "Goal, turn actions, edge cases, and win conditions."
+        },
+        "suggestedQuestions": {
+          "type": "array",
+          "description": "Bounded list of up to 10 suggested mid-game questions."
+        },
+        "sources": {
+          "type": "array",
+          "description": "Bounded list of up to 15 grounded rulebook source links."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the anonymous user who initially cached the guide."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the user who last refreshed the guide."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the guide was first cached."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the guide was last updated."
+        }
+      },
+      "required": [
+        "id",
+        "gameSlug",
+        "gameName",
+        "subtitle",
+        "estimatedPlayTime",
+        "playerCount",
+        "language",
+        "setupChecklist",
+        "turnOneWalkthrough",
+        "quickRules",
+        "suggestedQuestions",
+        "sources",
+        "authorUid",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameHouseRules": {
+      "title": "GameHouseRules",
+      "description": "Shared group house rules and table notes for a specific board game slug.",
+      "type": "object",
+      "properties": {
+        "gameSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Normalized board game slug matching the document ID."
+        },
+        "gameName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display name of the board game."
+        },
+        "rules": {
+          "type": "array",
+          "description": "Bounded list of up to 25 custom house rule objects."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the player who last edited the house rules."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the house rules record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the house rules record was last modified."
+        }
+      },
+      "required": [
+        "gameSlug",
+        "gameName",
+        "rules",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserRecentGame": {
+      "title": "UserRecentGame",
+      "description": "Per-player synced Recent Games entry with setup checklist progress.",
+      "type": "object",
+      "properties": {
+        "guideId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced document ID in /game_guides."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the anonymous player owning this recent entry."
+        },
+        "gameSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Normalized slug of the board game."
+        },
+        "gameName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display name of the board game."
+        },
+        "playerCount": {
+          "type": "string",
+          "enum": ["2", "3", "4", "5", "6+"],
+          "description": "Selected player count."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["English", "Vietnamese", "Korean", "Japanese", "Spanish", "French", "Myanmar"],
+          "description": "Selected language."
+        },
+        "estimatedPlayTime": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Estimated play time for quick display."
+        },
+        "checkedSetupIds": {
+          "type": "array",
+          "description": "Bounded list of up to 25 completed setup item IDs."
+        },
+        "savedAtMs": {
+          "type": "number",
+          "description": "Client epoch millisecond timestamp for sorting recents."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "guideId",
+        "ownerUid",
+        "gameSlug",
+        "gameName",
+        "playerCount",
+        "language",
+        "estimatedPlayTime",
+        "checkedSetupIds",
+        "savedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/game_guides/{guideId}": {
+      "schema": {
+        "$ref": "#/entities/GameGuideCache"
+      },
+      "description": "Global instant cache of generated board game guides keyed by {slug}_{players}_{langCode}."
+    },
+    "/house_rules/{gameSlug}": {
+      "schema": {
+        "$ref": "#/entities/GameHouseRules"
+      },
+      "description": "Shared group House Rules & Table Notes keyed by normalized game slug."
+    },
+    "/user_recent_games/{recentId}": {
+      "schema": {
+        "$ref": "#/entities/UserRecentGame"
+      },
+      "description": "Per-player synced Recent Games history and checklist state, owned by ownerUid."
+    }
+  }
+}
