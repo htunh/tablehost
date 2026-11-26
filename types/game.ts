@@ -115,3 +115,28 @@ export interface ChatMessage {
   sources?: GroundingSource[];
   timestamp: number;
 }
+
+export type ScorekeeperColor =
+  | 'amber'
+  | 'terracotta'
+  | 'sage'
+  | 'sky'
+  | 'plum'
+  | 'cream';
+
+export interface ScorekeeperPlayer {
+  id: string;
+  name: string;
+  score: number;
+  color: ScorekeeperColor;
+}
+
+export interface ScoreboardState {
+  id: string;
+  gameSlug: string;
+  gameName: string;
+  players: ScorekeeperPlayer[];
+  round: number;
+  lowestWins: boolean;
+  updatedAtMs: number;
+}

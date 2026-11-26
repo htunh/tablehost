@@ -166,4 +166,33 @@ export const DIRTY_DOZEN_TESTS: AdversarialTestCase[] = [
     enforcedBy:
       'isValidUserRecentGame() hasOnly + affectedKeys().hasOnly(...) action gate',
   },
+  {
+    id: 13,
+    name: 'Unbounded Array Exhaustion on Scoreboard',
+    operation: 'update',
+    path: '/scoreboards/anon-user-1_catan',
+    authUid: 'anon-user-1',
+    payload: {
+      players: Array.from({ length: 15 }, (_, i) => ({
+        id: `p-${i}`,
+        name: `Player ${i + 1}`,
+        score: 0,
+        color: 'amber',
+      })),
+    },
+    expectedResult: 'PERMISSION_DENIED',
+    enforcedBy: 'data.players.size() <= 12 in isValidScoreboard()',
+  },
+  {
+    id: 14,
+    name: 'Cross-User Scoreboard Hijack',
+    operation: 'update',
+    path: '/scoreboards/otherUser_catan',
+    authUid: 'anon-user-1',
+    payload: {
+      round: 5,
+    },
+    expectedResult: 'PERMISSION_DENIED',
+    enforcedBy: 'existing().ownerUid == request.auth.uid on /scoreboards',
+  },
 ];

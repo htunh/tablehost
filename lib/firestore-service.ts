@@ -20,6 +20,9 @@ import type {
   PlayerCount,
   QuickRules,
   RecentGame,
+  ScoreboardState,
+  ScorekeeperColor,
+  ScorekeeperPlayer,
   SetupItem,
   SupportedLanguage,
   TurnStep,
@@ -28,6 +31,7 @@ import type {
 const GUIDES_COLLECTION = 'game_guides';
 const HOUSE_RULES_COLLECTION = 'house_rules';
 const USER_RECENTS_COLLECTION = 'user_recent_games';
+const SCOREBOARDS_COLLECTION = 'scoreboards';
 
 function clampString(val: unknown, maxLength: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback;
@@ -460,6 +464,12 @@ export async function upsertUserRecentGame(
     .map((x) => x.trim().slice(0, 64));
 
   try {
+    const guideRef = doc(db, GUIDES_COLLECTION, guideId);
+    const guideSnap = await getDoc(guideRef);
+    if (!guideSnap.exists()) {
+      await saveCachedGameGuide(guide, uid);
+    }
+
     const existing = await getDoc(ref);
     if (!existing.exists()) {
       await setDoc(ref, {
@@ -529,3 +539,229 @@ export async function deleteUserRecentGame(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+const VALID_SCOREKEEPER_COLORS: ScorekeeperColor[] = [
+  'amber',
+  'terracotta',
+  'sage',
+  'sky',
+  'plum',
+  'cream',
+];
+
+function sanitizeScorekeeperColor(val: unknown, idx: number): ScorekeeperColor {
+  if (
+    typeof val === 'string' &&
+    (VALID_SCOREKEEPER_COLORS as string[]).includes(val)
+  ) {
+    return val as ScorekeeperColor;
+  }
+  return VALID_SCOREKEEPER_COLORS[idx % VALID_SCOREKEEPER_COLORS.length];
+}
+
+function sanitizeScorekeeperPlayers(
+  players: ScorekeeperPlayer[] | undefined
+): ScorekeeperPlayer[] {
+  if (!Array.isArray(players)) return [];
+  return players
+    .filter(
+      (p) =>
+        Boolean(p) &&
+        typeof p.id === 'string' &&
+        typeof p.name === 'string' &&
+        p.name.trim().length > 0
+    )
+    .slice(0, 12)
+    .map((p, idx) => ({
+      id: clampString(p.id, 64, `player-${idx + 1}`),
+      name: clampString(p.name, 40, `Player ${idx + 1}`),
+      score:
+        typeof p.score === 'number' && Number.isFinite(p.score) ? p.score : 0,
+      color: sanitizeScorekeeperColor(p.color, idx),
+    }));
+}
+
+function buildScoreboardDocId(uid: string, gameSlug: string): string {
+  return `${uid}_${normalizeGameSlug(gameSlug)}`;
+}
+
+/**
+ * Real-time subscription to the current player's persisted Scoreboard for a game.
+ */
+export function subscribeScoreboard(
+  uid: string,
+  gameSlug: string,
+  gameName: string,
+  onUpdate: (scoreboard: ScoreboardState | null) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const safeSlug = normalizeGameSlug(gameSlug);
+  const scoreboardId = buildScoreboardDocId(uid, safeSlug);
+  const path = `${SCOREBOARDS_COLLECTION}/${scoreboardId}`;
+  const ref = doc(db, SCOREBOARDS_COLLECTION, scoreboardId);
+
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data();
+      const players = sanitizeScorekeeperPlayers(data.players);
+      const round =
+        typeof data.round === 'number' && Number.isFinite(data.round)
+          ? Math.max(1, Math.min(999, Math.floor(data.round)))
+          : 1;
+
+      onUpdate({
+        id: clampString(data.id, 128, scoreboardId),
+        gameSlug: safeSlug,
+        gameName: clampString(data.gameName, 160, gameName),
+        players,
+        round,
+        lowestWins: Boolean(data.lowestWins),
+        updatedAtMs: timestampToMs(data.updatedAt, Date.now()),
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+/**
+ * Creates or updates the player's persisted Scoreboard in Firestore.
+ */
+export async function saveScoreboard(
+  uid: string,
+  scoreboard: ScoreboardState
+): Promise<void> {
+  const safeSlug = normalizeGameSlug(scoreboard.gameSlug);
+  const scoreboardId = buildScoreboardDocId(uid, safeSlug);
+  const path = `${SCOREBOARDS_COLLECTION}/${scoreboardId}`;
+  const ref = doc(db, SCOREBOARDS_COLLECTION, scoreboardId);
+
+  const sanitizedPlayers = sanitizeScorekeeperPlayers(scoreboard.players);
+  const safeRound =
+    typeof scoreboard.round === 'number' && Number.isFinite(scoreboard.round)
+      ? Math.max(1, Math.min(999, Math.floor(scoreboard.round)))
+      : 1;
+  const safeGameName = clampString(scoreboard.gameName, 160, 'Board Game');
+  const lowestWins = Boolean(scoreboard.lowestWins);
+
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        id: scoreboardId,
+        ownerUid: uid,
+        gameSlug: safeSlug,
+        gameName: safeGameName,
+        players: sanitizedPlayers,
+        round: safeRound,
+        lowestWins,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        gameName: safeGameName,
+        players: sanitizedPlayers,
+        round: safeRound,
+        lowestWins,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+const GENERIC_PLAYER_NAME_RE = /^player\s+\d+$/i;
+
+/**
+ * Subscribes to the user's Firestore-synced Scoreboard history to extract
+ * frequently played / recent player names for Scorekeeper auto-suggest.
+ */
+export function subscribeHistoricalPlayerNames(
+  uid: string,
+  onUpdate: (names: string[]) => void,
+  onError?: (error: Error) => void
+): () => void {
+  const path = SCOREBOARDS_COLLECTION;
+  const q = query(
+    collection(db, SCOREBOARDS_COLLECTION),
+    where('ownerUid', '==', uid)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const stats = new Map<
+        string,
+        { displayName: string; count: number; lastSeenMs: number }
+      >();
+
+      snapshot.docs.forEach((docSnap) => {
+        const data = docSnap.data();
+        const updatedMs = timestampToMs(data.updatedAt, 0);
+        const players = sanitizeScorekeeperPlayers(data.players);
+
+        // Deduplicate within a single scoreboard document so frequency reflects distinct sessions
+        const seenInDoc = new Set<string>();
+        for (const player of players) {
+          const cleanName = player.name.trim();
+          if (!cleanName || GENERIC_PLAYER_NAME_RE.test(cleanName)) continue;
+
+          const key = cleanName.toLowerCase();
+          if (seenInDoc.has(key)) continue;
+          seenInDoc.add(key);
+
+          const prev = stats.get(key);
+          if (!prev) {
+            stats.set(key, {
+              displayName: cleanName,
+              count: 1,
+              lastSeenMs: updatedMs,
+            });
+          } else {
+            stats.set(key, {
+              displayName:
+                updatedMs >= prev.lastSeenMs ? cleanName : prev.displayName,
+              count: prev.count + 1,
+              lastSeenMs: Math.max(prev.lastSeenMs, updatedMs),
+            });
+          }
+        }
+      });
+
+      const sortedNames = Array.from(stats.values())
+        .sort((a, b) => {
+          if (b.count !== a.count) return b.count - a.count;
+          if (b.lastSeenMs !== a.lastSeenMs) return b.lastSeenMs - a.lastSeenMs;
+          return a.displayName.localeCompare(b.displayName);
+        })
+        .slice(0, 24)
+        .map((entry) => entry.displayName);
+
+      onUpdate(sortedNames);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) {
+          onError(wrapped);
+        }
+      }
+    }
+  );
+}
+

@@ -247,6 +247,72 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GameScoreboard": {
+      "title": "GameScoreboard",
+      "description": "Persisted per-player scoreboard tracking player list, scores, round, and scoring direction for a game.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner-scoped document ID in the format {ownerUid}_{gameSlug}."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the anonymous player managing this table scoreboard."
+        },
+        "gameSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Normalized slug of the board game."
+        },
+        "gameName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Display name of the board game."
+        },
+        "players": {
+          "type": "array",
+          "description": "Bounded list of up to 12 player score entries ({id, name, score, color})."
+        },
+        "round": {
+          "type": "integer",
+          "description": "Current round number (1 to 999)."
+        },
+        "lowestWins": {
+          "type": "boolean",
+          "description": "True when the lowest score leads (e.g. Golf, Hearts, Skyjo)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the scoreboard was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when scores were last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "gameSlug",
+        "gameName",
+        "players",
+        "round",
+        "lowestWins",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -267,6 +333,12 @@
         "$ref": "#/entities/UserRecentGame"
       },
       "description": "Per-player synced Recent Games history and checklist state, owned by ownerUid."
+    },
+    "/scoreboards/{scoreboardId}": {
+      "schema": {
+        "$ref": "#/entities/GameScoreboard"
+      },
+      "description": "Persisted per-user game scoreboards keyed by {ownerUid}_{gameSlug}."
     }
   }
 }

@@ -68,6 +68,8 @@ const HAPTIC_PATTERNS: Record<HapticEffect, number | number[]> = {
   check: [14, 30, 18],
   uncheck: 8,
   complete: [16, 40, 20, 40, 28],
+  timerWarning: [80, 60, 80],
+  timerComplete: [200, 100, 200, 100, 350],
   card: 12,
   open: 12,
   close: 8,

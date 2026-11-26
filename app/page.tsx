@@ -28,13 +28,16 @@ import {
   type HouseRule,
   type PlayerCount,
   type RecentGame,
+  type ScoreboardState,
   type SupportedLanguage,
 } from '@/types/game';
 import {
   loadLocalHouseRules,
+  loadLocalScoreboard,
   loadRecentGames,
   removeRecentGame,
   saveLocalHouseRules,
+  saveLocalScoreboard,
   saveRecentGame,
   updateRecentGameChecklist,
 } from '@/lib/storage';
@@ -43,7 +46,10 @@ import {
   getCachedGameGuide,
   saveCachedGameGuide,
   saveHouseRules,
+  saveScoreboard,
+  subscribeHistoricalPlayerNames,
   subscribeHouseRules,
+  subscribeScoreboard,
   subscribeUserRecentGames,
   updateUserRecentChecklist,
   upsertUserRecentGame,
@@ -178,6 +184,12 @@ export default function TableHostApp() {
   const [houseRules, setHouseRules] = useState<HouseRule[]>([]);
   const [isSavingHouseRules, setIsSavingHouseRules] = useState(false);
 
+  const [scoreboard, setScoreboard] = useState<ScoreboardState | null>(null);
+  const [suggestedPlayerNames, setSuggestedPlayerNames] = useState<string[]>(
+    []
+  );
+  const [isSavingScoreboard, setIsSavingScoreboard] = useState(false);
+
   const [isLoadingGuide, setIsLoadingGuide] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState('');
   const [loadingPreviewUrl, setLoadingPreviewUrl] = useState<string | null>(
@@ -247,6 +259,21 @@ export default function TableHostApp() {
     return () => unsubscribe();
   }, [isFirebaseReady, uid]);
 
+  // Sync common player names from previous Firestore-synced scoreboard sessions
+  useEffect(() => {
+    if (!isFirebaseReady || !uid) return;
+    const unsubscribe = subscribeHistoricalPlayerNames(
+      uid,
+      (names) => {
+        setSuggestedPlayerNames(names);
+      },
+      () => {
+        // Auto-suggest degrades gracefully if offline or unavailable
+      }
+    );
+    return () => unsubscribe();
+  }, [isFirebaseReady, uid]);
+
   // Real-time House Rules subscription for the active game slug
   useEffect(() => {
     if (!activeGameSlug) {
@@ -280,6 +307,45 @@ export default function TableHostApp() {
       unsubscribe();
     };
   }, [activeGameSlug, isFirebaseReady]);
+
+  // Real-time Scoreboard subscription for the active game slug
+  const activeGameName = activeGuide?.gameName ?? '';
+  useEffect(() => {
+    if (!activeGameSlug) {
+      const id = window.requestAnimationFrame(() => {
+        setScoreboard(null);
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+
+    const frameId = window.requestAnimationFrame(() => {
+      setScoreboard(loadLocalScoreboard(activeGameSlug));
+    });
+
+    if (!isFirebaseReady || !uid) {
+      return () => window.cancelAnimationFrame(frameId);
+    }
+
+    const unsubscribe = subscribeScoreboard(
+      uid,
+      activeGameSlug,
+      activeGameName,
+      (cloudScoreboard) => {
+        if (cloudScoreboard) {
+          setScoreboard(cloudScoreboard);
+          saveLocalScoreboard(activeGameSlug, cloudScoreboard);
+        }
+      },
+      () => {
+        // Fallback to local scoreboard silently
+      }
+    );
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      unsubscribe();
+    };
+  }, [activeGameSlug, activeGameName, isFirebaseReady, uid]);
 
   const openGuideInState = useCallback(
     (
@@ -638,6 +704,21 @@ export default function TableHostApp() {
         );
       } finally {
         setIsSavingHouseRules(false);
+      }
+    }
+  };
+
+  const handleUpdateScoreboard = async (nextScoreboard: ScoreboardState) => {
+    if (!activeGameSlug) return;
+    setScoreboard(nextScoreboard);
+    saveLocalScoreboard(activeGameSlug, nextScoreboard);
+
+    if (isFirebaseReady && uid) {
+      setIsSavingScoreboard(true);
+      try {
+        await saveScoreboard(uid, nextScoreboard);
+      } finally {
+        setIsSavingScoreboard(false);
       }
     }
   };
@@ -1005,10 +1086,15 @@ export default function TableHostApp() {
               {activeTab === 'rules' && (
                 <QuickRules
                   guide={activeGuide}
+                  gameSlug={activeGameSlug ?? normalizeGameSlug(activeGuide.gameName)}
                   houseRules={houseRules}
                   isSavingHouseRules={isSavingHouseRules}
                   onAddHouseRule={handleAddHouseRule}
                   onDeleteHouseRule={handleDeleteHouseRule}
+                  scoreboard={scoreboard}
+                  suggestedPlayerNames={suggestedPlayerNames}
+                  isSavingScoreboard={isSavingScoreboard}
+                  onUpdateScoreboard={handleUpdateScoreboard}
                 />
               )}
             </main>

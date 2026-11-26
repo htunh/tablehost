@@ -12,20 +12,42 @@ import {
   Plus,
   RotateCcw,
   SkipForward,
+  Square,
   Timer,
   Trash2,
   X,
 } from 'lucide-react';
 import { triggerFeedback } from '@/lib/feedback';
+import { isHapticsEnabled } from '@/lib/haptics';
+import { playSound } from '@/lib/sound';
 import type { PlayerCount } from '@/types/game';
 
 type TimerMode = 'countdown' | 'countup';
 type OpenTray = 'none' | 'timer' | 'players';
 
+const DEFAULT_TURN_SECONDS = 30;
+const FIVE_SECOND_WARNING_PATTERN = [80, 60, 80];
+const ZERO_SECOND_COMPLETE_PATTERN = [200, 100, 200, 100, 350];
+
+function vibrateCountdownPattern(pattern: number[]): void {
+  if (
+    !isHapticsEnabled() ||
+    typeof navigator === 'undefined' ||
+    typeof navigator.vibrate !== 'function'
+  ) {
+    return;
+  }
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Vibration is optional; ignore browser restrictions silently
+  }
+}
+
 const COUNTDOWN_PRESETS_SEC = [
+  { label: '30s', seconds: 30 },
   { label: '1m', seconds: 60 },
   { label: '2m', seconds: 120 },
-  { label: '3m', seconds: 180 },
   { label: '5m', seconds: 300 },
   { label: '15m', seconds: 900 },
 ];
@@ -72,16 +94,22 @@ export default function FloatingActionBar({
   );
   const [currentTurnIndex, setCurrentTurnIndex] = useState<number>(0);
 
-  // Timer state
+  // Timer state (defaults to a 30-second turn timer)
   const [mode, setMode] = useState<TimerMode>('countdown');
-  const [presetSeconds, setPresetSeconds] = useState<number>(120);
-  const [displaySeconds, setDisplaySeconds] = useState<number>(120);
+  const [presetSeconds, setPresetSeconds] = useState<number>(
+    DEFAULT_TURN_SECONDS
+  );
+  const [displaySeconds, setDisplaySeconds] = useState<number>(
+    DEFAULT_TURN_SECONDS
+  );
+  const [progressPct, setProgressPct] = useState<number>(100);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [isFinished, setIsFinished] = useState<boolean>(false);
 
   // Wall-clock refs so timing stays accurate even if mobile browser throttles timers
   const anchorMsRef = useRef<number>(0);
-  const baseSecondsRef = useRef<number>(120);
+  const baseSecondsRef = useRef<number>(DEFAULT_TURN_SECONDS);
+  const fiveSecondVibratedRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -89,26 +117,45 @@ export default function FloatingActionBar({
     const tick = () => {
       const elapsedSec = (Date.now() - anchorMsRef.current) / 1000;
       if (mode === 'countdown') {
-        const remaining = Math.ceil(baseSecondsRef.current - elapsedSec);
+        const remainingExact = Math.max(0, baseSecondsRef.current - elapsedSec);
+        const remaining = Math.ceil(remainingExact);
+        const pct =
+          presetSeconds > 0
+            ? Math.max(0, Math.min(100, (remainingExact / presetSeconds) * 100))
+            : 0;
+
         if (remaining <= 0) {
           setDisplaySeconds(0);
+          setProgressPct(0);
           setIsRunning(false);
           setIsFinished(true);
           baseSecondsRef.current = 0;
-          triggerFeedback('complete');
+          playSound('timerComplete');
+          vibrateCountdownPattern(ZERO_SECOND_COMPLETE_PATTERN);
         } else {
+          if (
+            presetSeconds === DEFAULT_TURN_SECONDS &&
+            remaining <= 5 &&
+            !fiveSecondVibratedRef.current
+          ) {
+            fiveSecondVibratedRef.current = true;
+            playSound('timerWarning');
+            vibrateCountdownPattern(FIVE_SECOND_WARNING_PATTERN);
+          }
           setDisplaySeconds(remaining);
+          setProgressPct(pct);
         }
       } else {
         const total = Math.floor(baseSecondsRef.current + elapsedSec);
         setDisplaySeconds(total);
+        setProgressPct(100);
       }
     };
 
     tick();
-    const id = window.setInterval(tick, 250);
+    const id = window.setInterval(tick, 150);
     return () => window.clearInterval(id);
-  }, [isRunning, mode]);
+  }, [isRunning, mode, presetSeconds]);
 
   const safeTurnIndex =
     players.length > 0 ? currentTurnIndex % players.length : 0;
@@ -119,6 +166,13 @@ export default function FloatingActionBar({
     if (players.length === 0) return;
     triggerFeedback('card');
     setCurrentTurnIndex((prev) => (prev + 1) % players.length);
+    if (isFinished && mode === 'countdown') {
+      setIsFinished(false);
+      fiveSecondVibratedRef.current = false;
+      baseSecondsRef.current = presetSeconds;
+      setDisplaySeconds(presetSeconds);
+      setProgressPct(100);
+    }
   };
 
   const handleToggleTray = (target: 'timer' | 'players') => {
@@ -154,13 +208,16 @@ export default function FloatingActionBar({
     triggerFeedback('tap');
     setIsRunning(false);
     setIsFinished(false);
+    fiveSecondVibratedRef.current = false;
     setMode(nextMode);
     if (nextMode === 'countdown') {
       baseSecondsRef.current = presetSeconds;
       setDisplaySeconds(presetSeconds);
+      setProgressPct(100);
     } else {
       baseSecondsRef.current = 0;
       setDisplaySeconds(0);
+      setProgressPct(100);
     }
   };
 
@@ -168,20 +225,31 @@ export default function FloatingActionBar({
     triggerFeedback('tap');
     setIsRunning(false);
     setIsFinished(false);
+    fiveSecondVibratedRef.current = false;
     setPresetSeconds(seconds);
     baseSecondsRef.current = seconds;
     setDisplaySeconds(seconds);
+    setProgressPct(100);
   };
 
   const handleToggleStartPause = () => {
     if (isRunning) {
       const elapsedSec = (Date.now() - anchorMsRef.current) / 1000;
+      const snappedExact =
+        mode === 'countdown'
+          ? Math.max(0, baseSecondsRef.current - elapsedSec)
+          : baseSecondsRef.current + elapsedSec;
       const snapped =
         mode === 'countdown'
-          ? Math.max(0, Math.ceil(baseSecondsRef.current - elapsedSec))
-          : Math.floor(baseSecondsRef.current + elapsedSec);
+          ? Math.ceil(snappedExact)
+          : Math.floor(snappedExact);
       baseSecondsRef.current = snapped;
       setDisplaySeconds(snapped);
+      if (mode === 'countdown' && presetSeconds > 0) {
+        setProgressPct(
+          Math.max(0, Math.min(100, (snappedExact / presetSeconds) * 100))
+        );
+      }
       setIsRunning(false);
       triggerFeedback('uncheck');
       return;
@@ -192,7 +260,36 @@ export default function FloatingActionBar({
       startBase = presetSeconds;
       baseSecondsRef.current = startBase;
       setDisplaySeconds(startBase);
+      setProgressPct(100);
+      fiveSecondVibratedRef.current = false;
     }
+    setIsFinished(false);
+    anchorMsRef.current = Date.now();
+    setIsRunning(true);
+    triggerFeedback('check');
+  };
+
+  const handleInlineTurnTimerStartStop = () => {
+    if (isRunning) {
+      handleToggleStartPause();
+      return;
+    }
+
+    // Ensure inline turn button runs in countdown mode (30s default)
+    if (mode !== 'countdown') {
+      setMode('countdown');
+      setPresetSeconds(DEFAULT_TURN_SECONDS);
+      baseSecondsRef.current = DEFAULT_TURN_SECONDS;
+      setDisplaySeconds(DEFAULT_TURN_SECONDS);
+      setProgressPct(100);
+      fiveSecondVibratedRef.current = false;
+    } else if (baseSecondsRef.current <= 0) {
+      baseSecondsRef.current = presetSeconds;
+      setDisplaySeconds(presetSeconds);
+      setProgressPct(100);
+      fiveSecondVibratedRef.current = false;
+    }
+
     setIsFinished(false);
     anchorMsRef.current = Date.now();
     setIsRunning(true);
@@ -203,20 +300,24 @@ export default function FloatingActionBar({
     triggerFeedback('uncheck');
     setIsRunning(false);
     setIsFinished(false);
+    fiveSecondVibratedRef.current = false;
     const resetTo = mode === 'countdown' ? presetSeconds : 0;
     baseSecondsRef.current = resetTo;
     setDisplaySeconds(resetTo);
+    setProgressPct(100);
   };
 
   const handleNextTurn = () => {
     triggerFeedback('card');
     setIsFinished(false);
+    fiveSecondVibratedRef.current = false;
     setCurrentTurnIndex((prev) =>
       players.length > 0 ? (prev + 1) % players.length : 0
     );
     const resetTo = mode === 'countdown' ? presetSeconds : 0;
     baseSecondsRef.current = resetTo;
     setDisplaySeconds(resetTo);
+    setProgressPct(100);
     anchorMsRef.current = Date.now();
     setIsRunning(true);
   };
@@ -226,7 +327,13 @@ export default function FloatingActionBar({
     mode === 'countdown' &&
     isRunning &&
     displaySeconds > 0 &&
-    displaySeconds <= 15;
+    displaySeconds <= 10;
+  const isFinalFiveSeconds =
+    mode === 'countdown' &&
+    presetSeconds === DEFAULT_TURN_SECONDS &&
+    isRunning &&
+    displaySeconds > 0 &&
+    displaySeconds <= 5;
 
   return (
     <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] z-40 px-4 pt-3 pb-safe bg-gradient-to-t from-[#141210] via-[#141210]/95 to-transparent pointer-events-none">
@@ -289,31 +396,92 @@ export default function FloatingActionBar({
             </div>
 
             {/* Time Display + Status */}
-            <div className="flex items-baseline justify-between gap-3 px-1">
-              <div
-                className={`font-display text-3xl font-bold tracking-tight tabular-nums ${
-                  isFinished
-                    ? 'text-[#F8B4AA]'
-                    : isLowWarning
-                      ? 'text-[#F59E0B]'
-                      : isRunning
-                        ? 'text-[#E5A03E]'
-                        : 'text-[#F5EFE6]'
-                }`}
-              >
-                {formatted}
+            <div className="space-y-2 px-1">
+              <div className="flex items-baseline justify-between gap-3">
+                <div
+                  className={`font-display text-3xl font-bold tracking-tight tabular-nums ${
+                    isFinished
+                      ? 'text-[#F8B4AA]'
+                      : isLowWarning
+                        ? 'text-[#F59E0B]'
+                        : isRunning
+                          ? 'text-[#E5A03E]'
+                          : 'text-[#F5EFE6]'
+                  }`}
+                >
+                  {formatted}
+                </div>
+                <span className="text-xs text-[#9C9184] truncate">
+                  {isFinished
+                    ? `${activePlayerName} — time is up`
+                    : isRunning
+                      ? mode === 'countdown'
+                        ? `${activePlayerName}'s turn`
+                        : 'Tracking game time'
+                      : mode === 'countdown'
+                        ? `Up next: ${activePlayerName}`
+                        : 'Paused'}
+                </span>
               </div>
-              <span className="text-xs text-[#9C9184] truncate">
-                {isFinished
-                  ? `${activePlayerName} — time is up`
-                  : isRunning
-                    ? mode === 'countdown'
-                      ? `${activePlayerName}'s turn`
-                      : 'Tracking game time'
-                    : mode === 'countdown'
-                      ? `Up next: ${activePlayerName}`
-                      : 'Paused'}
-              </span>
+
+              {mode === 'countdown' && (
+                <div
+                  role="progressbar"
+                  aria-label="Turn timer progress"
+                  aria-valuemin={0}
+                  aria-valuemax={presetSeconds}
+                  aria-valuenow={displaySeconds}
+                  className="h-1.5 w-full rounded-full bg-[#2A2520] overflow-hidden"
+                >
+                  <motion.div
+                    initial={false}
+                    className="h-full rounded-full"
+                    animate={
+                      isFinalFiveSeconds
+                        ? {
+                            width: `${progressPct}%`,
+                            backgroundColor: ['#F59E0B', '#EF4444', '#FBBF24'],
+                            boxShadow: [
+                              '0 0 0px rgba(239,68,68,0)',
+                              '0 0 10px rgba(239,68,68,0.7)',
+                              '0 0 4px rgba(251,191,36,0.45)',
+                            ],
+                          }
+                        : {
+                            width: `${progressPct}%`,
+                            backgroundColor: isFinished
+                              ? '#F87171'
+                              : isLowWarning
+                                ? '#F59E0B'
+                                : isRunning
+                                  ? '#E5A03E'
+                                  : '#7A6850',
+                            boxShadow: '0 0 0px rgba(0,0,0,0)',
+                          }
+                    }
+                    transition={
+                      isFinalFiveSeconds
+                        ? {
+                            width: { duration: 0.15, ease: 'linear' },
+                            backgroundColor: {
+                              duration: 0.7,
+                              repeat: Infinity,
+                              ease: 'easeInOut',
+                            },
+                            boxShadow: {
+                              duration: 0.7,
+                              repeat: Infinity,
+                              ease: 'easeInOut',
+                            },
+                          }
+                        : {
+                            duration: 0.15,
+                            ease: 'linear',
+                          }
+                    }
+                  />
+                </div>
+              )}
             </div>
 
             {/* Quick Presets (Countdown mode) */}
@@ -491,13 +659,13 @@ export default function FloatingActionBar({
 
       {/* Main Floating Action Bar Card */}
       <div className="pointer-events-auto rounded-2xl bg-[#1E1B18]/95 backdrop-blur-md border border-[#342E27] shadow-[0_12px_36px_rgba(0,0,0,0.65)] overflow-hidden">
-        {/* Compact "Who's turn?" Indicator Strip — cycles on tap */}
-        <div className="flex items-center border-b border-[#2B2620] px-1.5 py-1">
+        {/* Compact "Who's turn?" Indicator Strip + Quick 30s Turn Timer Start/Stop */}
+        <div className="flex items-center gap-1 px-1.5 py-1">
           <button
             type="button"
             onClick={handleCycleTurn}
             aria-label={`Current turn: ${activePlayerName}. Tap to advance to next player.`}
-            className="flex-1 min-h-[38px] rounded-xl hover:bg-[#26221D] active:bg-[#2D2822] px-2.5 flex items-center justify-between gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A03E]"
+            className="flex-1 min-w-0 min-h-[38px] rounded-xl hover:bg-[#26221D] active:bg-[#2D2822] px-2.5 flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A03E]"
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-[11px] font-medium text-[#9C9184] whitespace-nowrap shrink-0">
@@ -508,7 +676,7 @@ export default function FloatingActionBar({
               </span>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {/* Small indicator dot for each player */}
               <div
                 aria-hidden="true"
@@ -538,7 +706,7 @@ export default function FloatingActionBar({
             aria-label="Edit player names"
             aria-expanded={openTray === 'players'}
             title="Edit player names"
-            className={`min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A03E] ${
+            className={`min-h-[38px] min-w-[36px] rounded-xl flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A03E] ${
               openTray === 'players'
                 ? 'bg-[#2C2214] text-[#E5A03E]'
                 : 'text-[#8C8275] hover:text-[#F5EFE6] hover:bg-[#26221D]'
@@ -546,6 +714,100 @@ export default function FloatingActionBar({
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
+
+          {/* Inline Start/Stop Turn Timer Button */}
+          <button
+            type="button"
+            onClick={handleInlineTurnTimerStartStop}
+            aria-label={
+              isRunning
+                ? 'Stop turn timer'
+                : `Start ${mode === 'countdown' ? presetSeconds : DEFAULT_TURN_SECONDS}-second turn timer`
+            }
+            className={`min-h-[38px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1.5 font-display text-xs font-bold tabular-nums transition-all whitespace-nowrap shrink-0 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5A03E] ${
+              isRunning
+                ? isLowWarning
+                  ? 'bg-[#332310] border-[#78511A] text-[#F59E0B]'
+                  : 'bg-[#2C2214] border-[#594424] text-[#E5A03E]'
+                : isFinished
+                  ? 'bg-[#2E1B18] border-[#6E352D] text-[#F8B4AA]'
+                  : 'bg-[#26221D] hover:bg-[#312B25] border-[#38322B] text-[#EAE2D6]'
+            }`}
+          >
+            {isRunning ? (
+              <>
+                <Square className="w-3 h-3 fill-current shrink-0" />
+                <span>Stop</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3 h-3 fill-current text-[#E5A03E] shrink-0" />
+                <span>
+                  {mode === 'countdown' && !isFinished && displaySeconds < presetSeconds
+                    ? 'Resume'
+                    : `${mode === 'countdown' && presetSeconds !== DEFAULT_TURN_SECONDS ? formatDuration(presetSeconds) : '30s'}`}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Visual Turn Timer Progress Indicator */}
+        <div
+          role="progressbar"
+          aria-label="Turn timer progress"
+          aria-valuemin={0}
+          aria-valuemax={mode === 'countdown' ? presetSeconds : 100}
+          aria-valuenow={mode === 'countdown' ? displaySeconds : 100}
+          className="h-[3px] w-full bg-[#26221D] overflow-hidden border-b border-[#2B2620]"
+        >
+          <motion.div
+            initial={false}
+            className="h-full"
+            animate={
+              isFinalFiveSeconds
+                ? {
+                    width: `${progressPct}%`,
+                    backgroundColor: ['#F59E0B', '#EF4444', '#FBBF24'],
+                    boxShadow: [
+                      '0 0 0px rgba(239,68,68,0)',
+                      '0 0 10px rgba(239,68,68,0.75)',
+                      '0 0 4px rgba(251,191,36,0.5)',
+                    ],
+                  }
+                : {
+                    width: `${mode === 'countdown' ? progressPct : 100}%`,
+                    backgroundColor: isFinished
+                      ? '#F87171'
+                      : isLowWarning
+                        ? '#F59E0B'
+                        : isRunning
+                          ? '#E5A03E'
+                          : '#5A4E3F',
+                    boxShadow: '0 0 0px rgba(0,0,0,0)',
+                  }
+            }
+            transition={
+              isFinalFiveSeconds
+                ? {
+                    width: { duration: 0.15, ease: 'linear' },
+                    backgroundColor: {
+                      duration: 0.7,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    },
+                    boxShadow: {
+                      duration: 0.7,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    },
+                  }
+                : {
+                    duration: 0.15,
+                    ease: 'linear',
+                  }
+            }
+          />
         </div>
 
         {/* Bottom 3-Action Row */}

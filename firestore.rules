@@ -24,7 +24,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isValidSlug(slug) {
@@ -150,6 +150,38 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // Validation Blueprint: GameScoreboard (/scoreboards/{scoreboardId})
+    // =========================================================================
+    function isValidScoreboard(data, scoreboardId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'gameSlug', 'gameName', 'players',
+          'round', 'lowestWins', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'gameSlug', 'gameName', 'players',
+          'round', 'lowestWins', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == scoreboardId && data.id.size() >= 3 && data.id.size() <= 160 && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidSlug(data.gameSlug)
+        && data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 160
+        && data.players is list && data.players.size() <= 12
+        && (data.players.size() == 0 || (
+          data.players[0] is map
+          && data.players[0].keys().hasAll(['id', 'name', 'score', 'color'])
+          && data.players[0].keys().hasOnly(['id', 'name', 'score', 'color'])
+          && data.players[0].id is string && data.players[0].id.size() >= 1 && data.players[0].id.size() <= 64
+          && data.players[0].name is string && data.players[0].name.size() >= 1 && data.players[0].name.size() <= 40
+          && data.players[0].score is number
+          && data.players[0].color is string && data.players[0].color.size() >= 1 && data.players[0].color.size() <= 20
+        ))
+        && data.round is int && data.round >= 1 && data.round <= 999
+        && data.lowestWins is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
     // Collection: /game_guides/{guideId}
     // =========================================================================
     match /game_guides/{guideId} {
@@ -228,7 +260,7 @@ service cloud.firestore {
       allow get: if isSignedIn()
         && isValidId(recentId)
         && (resource == null
-          ? recentId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')
+          ? recentId.split('_')[0] == request.auth.uid
           : existing().ownerUid == request.auth.uid);
 
       allow list: if isSignedIn()
@@ -266,6 +298,44 @@ service cloud.firestore {
 
       allow delete: if isSignedIn()
         && isValidId(recentId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Collection: /scoreboards/{scoreboardId}
+    // =========================================================================
+    match /scoreboards/{scoreboardId} {
+      allow get: if isSignedIn()
+        && isValidId(scoreboardId)
+        && (resource == null
+          ? scoreboardId.split('_')[0] == request.auth.uid
+          : existing().ownerUid == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidId(scoreboardId)
+        && isValidScoreboard(incoming(), scoreboardId)
+        && scoreboardId == request.auth.uid + '_' + incoming().gameSlug
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(scoreboardId)
+        && isValidScoreboard(incoming(), scoreboardId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().gameSlug == existing().gameSlug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameName', 'players', 'round', 'lowestWins', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isValidId(scoreboardId)
         && existing().ownerUid == request.auth.uid;
     }
   }

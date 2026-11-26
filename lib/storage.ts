@@ -1,8 +1,14 @@
 import { buildGuideCacheKey, normalizeGameSlug } from '@/lib/game-slug';
-import type { GameGuide, HouseRule, RecentGame } from '@/types/game';
+import type {
+  GameGuide,
+  HouseRule,
+  RecentGame,
+  ScoreboardState,
+} from '@/types/game';
 
 const STORAGE_KEY = 'tablehost_recent_games_v1';
 const HOUSE_RULES_PREFIX = 'tablehost_house_rules_v1_';
+const SCOREBOARD_PREFIX = 'tablehost_scoreboard_v1_';
 const MAX_RECENT = 12;
 
 function isValidRecentGame(item: unknown): item is RecentGame {
@@ -158,6 +164,63 @@ export function saveLocalHouseRules(
     window.localStorage.setItem(
       `${HOUSE_RULES_PREFIX}${normalizeGameSlug(gameSlug)}`,
       JSON.stringify(rules.slice(0, 25))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadLocalScoreboard(
+  gameSlug: string
+): ScoreboardState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(
+      `${SCOREBOARD_PREFIX}${normalizeGameSlug(gameSlug)}`
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ScoreboardState>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.players)) {
+      return null;
+    }
+    return {
+      id: typeof parsed.id === 'string' ? parsed.id : normalizeGameSlug(gameSlug),
+      gameSlug: normalizeGameSlug(gameSlug),
+      gameName: typeof parsed.gameName === 'string' ? parsed.gameName : 'Board Game',
+      players: parsed.players
+        .filter(
+          (p) =>
+            Boolean(p) &&
+            typeof p.id === 'string' &&
+            typeof p.name === 'string' &&
+            typeof p.score === 'number'
+        )
+        .slice(0, 12),
+      round:
+        typeof parsed.round === 'number' && parsed.round >= 1
+          ? Math.min(999, Math.floor(parsed.round))
+          : 1,
+      lowestWins: Boolean(parsed.lowestWins),
+      updatedAtMs:
+        typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalScoreboard(
+  gameSlug: string,
+  scoreboard: ScoreboardState
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${SCOREBOARD_PREFIX}${normalizeGameSlug(gameSlug)}`,
+      JSON.stringify({
+        ...scoreboard,
+        players: scoreboard.players.slice(0, 12),
+      })
     );
   } catch {
     // Ignore storage errors

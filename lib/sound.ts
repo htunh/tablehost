@@ -5,6 +5,8 @@ export type SoundEffect =
   | 'check'
   | 'uncheck'
   | 'complete'
+  | 'timerWarning'
+  | 'timerComplete'
   | 'card'
   | 'open'
   | 'close';
@@ -167,6 +169,82 @@ export function playSound(effect: SoundEffect): void {
           gain.connect(ctx.destination);
           osc.start(start);
           osc.stop(start + 0.17);
+        });
+        break;
+      }
+
+      case 'timerWarning': {
+        // Soft cafe double-tap bell warning at 5 seconds remaining
+        const pulses = [0, 0.14];
+        pulses.forEach((offset, idx) => {
+          const start = now + offset;
+          const baseFreq = idx === 0 ? 659.25 : 587.33; // E5 -> D5 gentle nudge
+          const osc = ctx.createOscillator();
+          const harmonic = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const harmonicGain = ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(baseFreq, start);
+          harmonic.type = 'sine';
+          harmonic.frequency.setValueAtTime(baseFreq * 2, start);
+
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.linearRampToValueAtTime(0.05, start + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+
+          harmonicGain.gain.setValueAtTime(0.0001, start);
+          harmonicGain.gain.linearRampToValueAtTime(0.012, start + 0.006);
+          harmonicGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.12);
+
+          osc.connect(gain);
+          harmonic.connect(harmonicGain);
+          gain.connect(ctx.destination);
+          harmonicGain.connect(ctx.destination);
+
+          osc.start(start);
+          harmonic.start(start);
+          osc.stop(start + 0.23);
+          harmonic.stop(start + 0.13);
+        });
+        break;
+      }
+
+      case 'timerComplete': {
+        // Warm cafe-appropriate chime (soft rising bell triad C5 - E5 - G5 - C6)
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, i) => {
+          const start = now + i * 0.07;
+          const osc = ctx.createOscillator();
+          const shimmer = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const shimmerGain = ctx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, start);
+          shimmer.type = 'sine';
+          shimmer.frequency.setValueAtTime(freq * 2, start);
+
+          const peak = i === notes.length - 1 ? 0.065 : 0.052;
+          const decay = i === notes.length - 1 ? 0.42 : 0.28;
+
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.linearRampToValueAtTime(peak, start + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+
+          shimmerGain.gain.setValueAtTime(0.0001, start);
+          shimmerGain.gain.linearRampToValueAtTime(0.01, start + 0.006);
+          shimmerGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.14);
+
+          osc.connect(gain);
+          shimmer.connect(shimmerGain);
+          gain.connect(ctx.destination);
+          shimmerGain.connect(ctx.destination);
+
+          osc.start(start);
+          shimmer.start(start);
+          osc.stop(start + decay + 0.02);
+          shimmer.stop(start + 0.15);
         });
         break;
       }
