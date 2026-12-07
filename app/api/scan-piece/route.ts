@@ -7,6 +7,7 @@ import {
   getFriendlyApiError,
   parseJsonResponse,
 } from '@/lib/gemini';
+import { rateLimitResponse } from '@/lib/rate-limit';
 import type { PieceScanResult, PlayerCount, SupportedLanguage } from '@/types/game';
 
 interface ScanPieceBody {
@@ -65,6 +66,9 @@ const PIECE_SCHEMA: Schema = {
 };
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitResponse(req);
+  if (limited) return limited;
+
   try {
     const body = (await req.json()) as ScanPieceBody;
     const gameName = body.gameName?.trim();

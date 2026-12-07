@@ -6,6 +6,7 @@ import {
   getFriendlyApiError,
   parseJsonResponse,
 } from '@/lib/gemini';
+import { rateLimitResponse } from '@/lib/rate-limit';
 
 interface IdentifyBoxBody {
   imageBase64?: string;
@@ -35,6 +36,9 @@ const IDENTIFY_SCHEMA: Schema = {
 };
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitResponse(req);
+  if (limited) return limited;
+
   try {
     const body = (await req.json()) as IdentifyBoxBody;
     const imageBase64 = body.imageBase64?.trim();

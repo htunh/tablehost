@@ -13,14 +13,14 @@ export function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.'
+      'GEMINI_API_KEY is not configured on the server. Set it in the server environment (see .env.example).'
     );
   }
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
-        'User-Agent': 'aistudio-build',
+        'User-Agent': 'tablehost',
       },
     },
   });
@@ -248,7 +248,7 @@ export function getFriendlyApiError(err: unknown): {
     return {
       status: 403,
       message:
-        'Gemini API access failed. Please verify your API key in Settings > Secrets.',
+        'Gemini API access failed. Please try again later.',
     };
   }
   if (
@@ -259,7 +259,7 @@ export function getFriendlyApiError(err: unknown): {
     return {
       status: 429,
       message:
-        'Gemini API quota is currently exhausted. Wait a moment and retry, or select a billing-enabled API key in Settings > Secrets for higher limits.',
+        'Gemini API quota is currently exhausted. Wait a moment and retry.',
     };
   }
   if (

@@ -5,6 +5,7 @@ import {
   generateContentReliable,
   getFriendlyApiError,
 } from '@/lib/gemini';
+import { rateLimitResponse } from '@/lib/rate-limit';
 import type { PlayerCount, SupportedLanguage } from '@/types/game';
 
 interface RulesChatBody {
@@ -17,6 +18,9 @@ interface RulesChatBody {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimitResponse(req);
+  if (limited) return limited;
+
   try {
     const body = (await req.json()) as RulesChatBody;
     const gameName = body.gameName?.trim();
