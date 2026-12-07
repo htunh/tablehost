@@ -36,3 +36,9 @@ jobs:
 
       - name: Build
         run: bun run build
+        env:
+          # Placeholder values so the build can run. They do not point to a real project.
+          NEXT_PUBLIC_FIREBASE_API_KEY: ci-placeholder
+          NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ci-placeholder.firebaseapp.com
+          NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-placeholder
+          NEXT_PUBLIC_FIREBASE_APP_ID: 1:0:web:ci-placeholder

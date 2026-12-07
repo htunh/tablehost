@@ -50,8 +50,10 @@ The key is read only on the server. Never expose it with a `NEXT_PUBLIC_` prefix
 1. In the Firebase console, create a project and add a **Web app**.
 2. Enable **Authentication > Sign-in method > Anonymous**.
 3. Create a **Cloud Firestore** database.
-4. Replace `firebase-applet-config.json` with your web app config. Set
-   `firestoreDatabaseId` to `(default)` or to your database ID.
+4. Copy your web app config values into `.env.local` as the
+   `NEXT_PUBLIC_FIREBASE_*` variables from `.env.example`. Set
+   `NEXT_PUBLIC_FIREBASE_DATABASE_ID` only if you use a named database. These
+   values are inlined at build time, so set them in your build environment too.
 5. Deploy the security rules:
 
    ```bash

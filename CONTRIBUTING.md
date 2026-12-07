@@ -6,7 +6,8 @@ Thanks for your interest in TableHost. Bug reports, fixes, and translations are 
 
 1. Install [Bun](https://bun.sh) 1.3 or newer and Node.js 22 or newer.
 2. Install dependencies with `bun install`.
-3. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY`.
+3. Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` and the
+   `NEXT_PUBLIC_FIREBASE_*` values from your own Firebase project (see the README).
 4. Start the dev server with `bun run dev`.
 
 ## Before opening a pull request
